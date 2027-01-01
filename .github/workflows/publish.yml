@@ -1,0 +1,103 @@
+name: Publish testing
+
+# Builds once. The image is pushed by digest under a candidate tag, smoke-tested exactly as
+# pushed, and only then tagged :testing and signed. The digest that passed is the digest that ships.
+# :stable is never built; see promote.yml.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: publish ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: server, image: fristad-server }
+          - { variant: nvidia, image: fristad-server-nvidia }
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # keyless cosign
+      attestations: write
+      issues: write     # scan warnings
+    env:
+      IMAGE: ghcr.io/omasuites/${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-honest-ci.sh
+      - run: scripts/check-pins.sh
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Load pinned inputs
+        id: in
+        run: |
+          set -a; . ./inputs.env; set +a
+          echo "base=$BASE_IMAGE" >> "$GITHUB_OUTPUT"
+          echo "common=$COMMON_IMAGE" >> "$GITHUB_OUTPUT"
+      - name: Build once, push as candidate
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:candidate-${{ github.sha }}
+          build-args: |
+            BASE_IMAGE=${{ steps.in.outputs.base }}
+            COMMON_IMAGE=${{ steps.in.outputs.common }}
+            VARIANT=${{ matrix.variant }}
+            SOURCE_COMMIT=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            io.omasuites.base-image=${{ steps.in.outputs.base }}
+            io.omasuites.common-image=${{ steps.in.outputs.common }}
+          sbom: true
+          provenance: mode=max
+      - name: Smoke the pushed digest
+        run: |
+          docker pull "${IMAGE}@${{ steps.build.outputs.digest }}"
+          scripts/smoke.sh "${IMAGE}@${{ steps.build.outputs.digest }}" "${{ matrix.variant }}" | tee smoke.txt
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign by digest (keyless, workflow identity)
+        run: cosign sign --yes "${IMAGE}@${{ steps.build.outputs.digest }}"
+      - name: Tag :testing (same digest, no rebuild)
+        run: docker buildx imagetools create -t "${IMAGE}:testing" "${IMAGE}@${{ steps.build.outputs.digest }}"
+      - name: Record evidence
+        run: |
+          {
+            echo "### ${IMAGE}@${{ steps.build.outputs.digest }} (testing)"
+            echo "- source: ${GITHUB_SHA}"
+            echo "- base: ${{ steps.in.outputs.base }}"
+            echo "- common: ${{ steps.in.outputs.common }}"
+            echo '```'; cat smoke.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      # Warn-level by policy: findings open one deduplicated issue; they do not fail the run.
+      # (The build, smoke, sign and tag steps above are all blocking.)
+      - name: Vulnerability scan (warn)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          severity: HIGH,CRITICAL
+          format: table
+          output: scan.txt
+          exit-code: "0"
+      - name: Open or update scan issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if grep -q 'Total: [1-9]' scan.txt; then
+            { echo "HIGH/CRITICAL findings in \`${IMAGE}@${{ steps.build.outputs.digest }}\` (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}):"; echo '```'; head -c 60000 scan.txt; echo '```'; } > body.md
+            scripts/warn-issue.sh "Scan warnings: ${{ matrix.image }}" body.md
+          else
+            echo "no HIGH/CRITICAL findings"
+          fi

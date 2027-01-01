@@ -1,0 +1,24 @@
+name: e2e (boot test)
+
+# Boots a published digest in QEMU/OVMF via the omasuites Testsuite and runs its suites over SSH.
+# Manual until Testsuite has a `server` suite (Testsuite issue #6); then call it from publish.yml
+# as a gate before promotion. Promotion's "booted" confirmation should then be this run's result.
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Image digest ref, e.g. ghcr.io/omasuites/fristad-server@sha256:..."
+        required: true
+      suites:
+        description: "Testsuite suites to run"
+        default: server
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    uses: omasuites/Testsuite/.github/workflows/e2e.yml@main
+    with:
+      image: ${{ inputs.image }}
+      suites: ${{ inputs.suites }}

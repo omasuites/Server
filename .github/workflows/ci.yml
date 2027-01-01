@@ -1,0 +1,48 @@
+name: CI
+
+# Every job is blocking. Nothing here is allowed to mask a failure (scripts/check-honest-ci.sh).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: validate (blocking)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-honest-ci.sh
+      - name: Run repo tests and checks
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml nftables openssh-server jq
+          shopt -s nullglob
+          for f in scripts/check-*.sh tests/*.sh; do
+            [ "$f" = scripts/check-pins.sh ] && continue   # needs real inputs; runs in build
+            echo "::group::$f"; "$f"; echo "::endgroup::"
+          done
+
+  build:
+    name: build ${{ matrix.variant }} (blocking)
+    needs: validate
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [server, nvidia]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inputs are pinned (fails loudly if not)
+        run: scripts/check-pins.sh
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        run: |
+          set -a; . ./inputs.env; set +a
+          docker buildx build --load -t "candidate:${{ matrix.variant }}" \
+            --build-arg BASE_IMAGE --build-arg COMMON_IMAGE \
+            --build-arg VARIANT="${{ matrix.variant }}" --build-arg SOURCE_COMMIT="${GITHUB_SHA}" .
+      - name: Smoke
+        run: scripts/smoke.sh "candidate:${{ matrix.variant }}" "${{ matrix.variant }}" | tee -a "$GITHUB_STEP_SUMMARY"
