@@ -24,7 +24,7 @@ after checks. The base image works fully without it.
 ## Exposure
 
 With the Server firewall (security PR), 3000 and the Traefik ports are not reachable from
-the LAN/internet by default. Use an overlay (Tailscale/NetBird) or
+the LAN/internet by default. Use Tailscale or
 `ssh -L 3000:127.0.0.1:3000 host`. Opening it to the public is an explicit
 `/etc/nftables.d/` rule by the operator.
 

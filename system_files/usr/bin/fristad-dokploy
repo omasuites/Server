@@ -22,8 +22,8 @@ case "${1:-}" in
     [ "$got" = "$DOKPLOY_INSTALLER_SHA256" ] || die "installer hash changed ($got); review it and update $PIN_FILE"
     cat <<MSG
 NOTICE: Dokploy mounts the Docker socket (root-equivalent) and listens on 80, 443 and 3000.
-The host firewall blocks these from non-local, non-overlay interfaces by default.
-Reach the panel over Tailscale/NetBird or an SSH tunnel: ssh -L 3000:127.0.0.1:3000 <host>
+The host firewall blocks these from interfaces other than loopback, container bridges and Tailscale by default.
+Reach the panel over Tailscale or an SSH tunnel: ssh -L 3000:127.0.0.1:3000 <host>
 MSG
     DOKPLOY_VERSION="$DOKPLOY_VERSION" bash "$tmp" || die "installer failed"
     ok "dokploy $DOKPLOY_VERSION installed"
