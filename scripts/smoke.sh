@@ -17,6 +17,9 @@ check "nft binary" nft --version
 check "sshd refuses passwords" sh -c "/usr/bin/ssh-keygen -A >/dev/null 2>&1; /usr/bin/sshd -T 2>/dev/null | grep -qx 'passwordauthentication no'"
 check "docker.service enabled" test -L /usr/lib/systemd/system/multi-user.target.wants/docker.service
 check "no desktop stack (fristad/ subtree absent)" sh -c '! test -e /usr/share/fristad/quickshell && ! test -e /usr/share/themes/fristad'
+check "uupd binary" sh -c "command -v uupd"
+check "tailscale binary" sh -c "command -v tailscale"
+check "no ufw" sh -c '! test -e /etc/systemd/system/ufw.service && ! pacman -Q ufw'
 check "no .gitkeep left" sh -c '! find /etc /usr -name .gitkeep | grep -q .'
 if [ "$variant" = nvidia ]; then
   check "nvidia-ctk present" sh -c "command -v nvidia-ctk"
