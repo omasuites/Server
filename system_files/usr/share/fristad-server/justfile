@@ -1,0 +1,9 @@
+# Server recipes. Each file is optional so a partial image still works.
+import? '/usr/share/fristad/just/server.just'
+import? '/usr/share/fristad/just/access.just'
+import? '/usr/share/fristad/just/agent.just'
+import? '/usr/share/fristad/just/dokploy.just'
+
+[private]
+default:
+  @just --justfile /usr/share/fristad-server/justfile --list

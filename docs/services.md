@@ -6,6 +6,13 @@ Every recipe is a thin wrapper over `fristad-stack` (or `fristad-server-doctor`)
 takes no prompts, and prints `OK: ...` or `FAIL: ...` with a matching exit code,
 so a human and an agent run the same commands and check the same result.
 
+## ujust
+
+Server ships its own `/usr/bin/ujust` (runs `just` on `/usr/share/fristad-server/justfile`), because
+Common has no ujust entrypoint. The justfile imports `server.just`, `access.just`, `agent.just` and
+`dokploy.just` with `import?`, so each is optional. If Common adds its own `ujust` later, one of the
+two has to yield. `tests/ujust.sh` checks the listing.
+
 ## Recipes (`usr/share/fristad/just/server.just`)
 
 `stacks`, `stack-new`, `stack-up`, `stack-down`, `stack-ps`, `stack-logs`,
@@ -49,9 +56,6 @@ not start containers.
 
 ## Open
 
-- **ujust wiring:** Common has no root justfile that imports `server.just`; the file is
-  placed next to Common's recipes but nothing imports it yet.
-- Stacks directory is `/srv/stacks`; confirm or choose another.
 - `stack-*` are not yet allowlisted for agent use (see the agent-layer issue).
 - Git-tracking guidance for stack definitions, `.env` encryption, named-volume backups.
 - `ujust` recipe names for tailscale/netbird/dokploy come with their own PRs.
