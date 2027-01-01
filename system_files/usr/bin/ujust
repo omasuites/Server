@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Server's ujust: runs recipes from /usr/share/fristad-server/justfile.
+# Recipes are non-interactive; run from any directory.
+exec just --justfile "${UJUST_JUSTFILE:-/usr/share/fristad-server/justfile}" --working-directory / "$@"

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Diagnostics for a Server box. One `OK|FAIL|WARN <check>: detail` line per check.
+# Exit 1 if any check FAILs.
+set -uo pipefail
+SYSTEMCTL="${SYSTEMCTL:-systemctl}"
+rc=0
+res() { echo "$1 $2: $3"; [ "$1" = FAIL ] && rc=1; }
+
+$SYSTEMCTL is-active --quiet docker.service && res OK docker "daemon active" || res FAIL docker "docker.service not active"
+docker compose version >/dev/null 2>&1 && res OK compose "plugin present" || res FAIL compose "docker compose plugin missing"
+$SYSTEMCTL is-active --quiet sshd.service && res OK sshd "active" || res WARN sshd "sshd.service not active"
+failed=$($SYSTEMCTL list-units --state=failed --no-legend 'fristad-stack@*.service' 2>/dev/null | awk '{print $2}' | tr '\n' ' ')
+[ -z "${failed// /}" ] && res OK stacks "no failed stack units" || res FAIL stacks "failed: $failed"
+used=$(df --output=pcent /var 2>/dev/null | tail -1 | tr -dc 0-9)
+if [ -n "$used" ] && [ "$used" -ge 90 ]; then res WARN disk "/var ${used}% full"; else res OK disk "/var ${used:-?}% used"; fi
+exit "$rc"

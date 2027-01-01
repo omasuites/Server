@@ -1,0 +1,12 @@
+# Example stack. Binds to localhost only; publish on purpose, see docs/services.md.
+services:
+  web:
+    image: docker.io/library/nginx:1.27-alpine
+    ports:
+      - "127.0.0.1:8080:80"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
