@@ -1,0 +1,4 @@
+Operator overrides for the Docker daemon. Every *.json file here is deep-merged over the
+defaults in /usr/lib/fristad-server/docker/daemon.json, in filename order, when docker.service starts.
+Example (10-dns.json): { "dns": ["1.1.1.1"] }
+Restart docker to apply. The daemon refuses to start if the merged result listens on TCP.
