@@ -1,0 +1,27 @@
+# Agent container. The agent never runs as a host process and never gets the Docker socket.
+# Required env: AGENT_IMAGE (digest-pinned image). Keys come from /srv/agent/keys.env (0600),
+# not from this file. Run through `ujust agent-up`, which sets these paths.
+name: agent
+services:
+  agent:
+    image: ${AGENT_IMAGE:?set AGENT_IMAGE to a digest-pinned image, e.g. registry/name@sha256:...}
+    user: "10001:10001"
+    env_file:
+      - /srv/agent/keys.env
+    volumes:
+      - /srv/agent/workspace:/workspace
+      - /srv/agent/home:/home/agent
+    working_dir: /workspace
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    privileged: false
+    pids_limit: 512
+    mem_limit: 4g
+    cpus: 2
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
