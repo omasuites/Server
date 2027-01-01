@@ -1,0 +1,6 @@
+# Pinned Dokploy install. Bumping either value is an explicit, reviewed change.
+# The installer is not versioned upstream; if its hash changes the install refuses
+# to run until someone reads the new script and updates the hash.
+DOKPLOY_VERSION=v0.32.3
+DOKPLOY_INSTALLER_URL=https://dokploy.com/install.sh
+DOKPLOY_INSTALLER_SHA256=03f7cfb2e445f474b22add2df3564cb2f177d4f01fcec1a3a9575b679c803a3a

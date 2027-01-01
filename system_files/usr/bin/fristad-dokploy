@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Optional Dokploy install. Not part of the base setup; nothing here runs unless invoked.
+#   fristad-dokploy install --yes     verify pinned installer, then run it
+#   fristad-dokploy status
+#   fristad-dokploy uninstall [--purge]   remove Dokploy, keep other stacks; --purge also deletes its data
+# Prints OK:/FAIL:. PIN_FILE overrides the pin file (tests).
+set -uo pipefail
+PIN_FILE="${PIN_FILE:-/usr/share/fristad-server/dokploy.pin}"
+die() { echo "FAIL: $*" >&2; exit 1; }
+ok() { echo "OK: $*"; }
+# shellcheck disable=SC1090
+. "$PIN_FILE" || die "cannot read $PIN_FILE"
+swarm_state() { docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null; }
+
+case "${1:-}" in
+  install)
+    [ "${2:-}" = "--yes" ] || die "install needs --yes (it initializes a Docker swarm and starts an admin panel); read docs/dokploy.md first"
+    [ "$(swarm_state)" = "inactive" ] || die "Docker swarm is not inactive ($(swarm_state)); the installer runs 'docker swarm leave --force' and would wreck an existing swarm"
+    tmp=$(mktemp) || die "mktemp failed"; trap 'rm -f "$tmp"' EXIT
+    curl -fsSL --proto '=https,file' "$DOKPLOY_INSTALLER_URL" -o "$tmp" 2>/dev/null || curl -fsSL "$DOKPLOY_INSTALLER_URL" -o "$tmp" || die "download failed"
+    got=$(sha256sum "$tmp" | awk '{print $1}')
+    [ "$got" = "$DOKPLOY_INSTALLER_SHA256" ] || die "installer hash changed ($got); review it and update $PIN_FILE"
+    cat <<MSG
+NOTICE: Dokploy mounts the Docker socket (root-equivalent) and listens on 80, 443 and 3000.
+The host firewall blocks these from non-local, non-overlay interfaces by default.
+Reach the panel over Tailscale/NetBird or an SSH tunnel: ssh -L 3000:127.0.0.1:3000 <host>
+MSG
+    DOKPLOY_VERSION="$DOKPLOY_VERSION" bash "$tmp" || die "installer failed"
+    ok "dokploy $DOKPLOY_VERSION installed"
+    ;;
+  status)
+    docker service ls --filter name=dokploy --format '{{.Name}} {{.Replicas}}' 2>/dev/null | grep -q . \
+      && { docker service ls --filter name=dokploy --format '{{.Name}} {{.Replicas}}'; ok "dokploy present"; } \
+      || die "dokploy not installed"
+    ;;
+  uninstall)
+    docker service rm dokploy dokploy-postgres dokploy-redis >/dev/null 2>&1 || true
+    docker rm -f dokploy-traefik >/dev/null 2>&1 || true
+    docker network rm dokploy-network >/dev/null 2>&1 || true
+    # Only leave the swarm if nothing but Dokploy's services remain.
+    left=$(docker service ls --format '{{.Name}}' 2>/dev/null | grep -vc '^dokploy' || true)
+    if [ "${left:-0}" = 0 ]; then docker swarm leave --force >/dev/null 2>&1 || true; else echo "WARN: non-Dokploy swarm services remain; swarm kept"; fi
+    if [ "${2:-}" = "--purge" ]; then
+      docker volume rm dokploy-postgres dokploy-redis dokploy >/dev/null 2>&1 || true
+      rm -rf /etc/dokploy
+      ok "dokploy removed, data purged; compose stacks untouched"
+    else
+      ok "dokploy removed; data kept in /etc/dokploy and docker volumes; compose stacks untouched"
+    fi
+    ;;
+  *) echo "usage: fristad-dokploy install --yes | status | uninstall [--purge]" >&2; exit 2 ;;
+esac
