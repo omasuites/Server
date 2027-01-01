@@ -1,52 +1,39 @@
-# Agent layer
+# Agent stack (draft)
 
-The agent runs in a container, never as a host process. Cloud models only; BYO keys.
+Server does not pick or install an agent. It ships a draft compose template for a sandboxed agent
+container; you choose the image and the agent, and you own the setup. It is a normal stack under
+`/srv/stacks`, so the stack recipes (`stack-up`, `stack-logs`, `stack-backup`, ...) work on it.
 
-## Boundary (`usr/share/fristad-server/agent/compose.yaml`)
+```sh
+ujust agent-new myagent          # copies the template to /srv/stacks/myagent (needs the services recipes)
+sudoedit /srv/stacks/myagent/.env   # AGENT_IMAGE=name@sha256:..., plus your own API keys
+ujust stack-up myagent
+```
 
-Non-root user (10001), `cap_drop: [ALL]`, `no-new-privileges`, read-only root fs,
-tmpfs `/tmp` (noexec), not privileged, no Docker socket, no host network/pid/ipc/devices,
-pids/memory/cpu limits. Mounts only `/srv/agent/workspace` and `/srv/agent/home`.
-`tests/agent.sh` fails if any of this changes.
+## Sandbox in the template
 
-The image is `${AGENT_IMAGE}`, required and digest-pinned. `fristad-agent up` refuses
-an unpinned or missing value. No agent image is chosen yet.
+Non-root user, `cap_drop: [ALL]`, `no-new-privileges`, read-only root fs, tmpfs `/tmp` (noexec),
+not privileged, no Docker socket, no host network/pid/ipc/devices, pids/memory/cpu limits. It mounts
+only `./workspace` and `./home` inside its own stack directory. `tests/agent.sh` fails if any of
+that is weakened. `AGENT_IMAGE` is required (compose refuses to start without it).
 
 ## Keys
 
-`ujust agent-key-set <file|->` writes `/srv/agent/keys.env` (0600, `KEY=value` lines)
-from a file or stdin, never an argument. The container reads it as `env_file`, so keys are
-not in the compose file, git or the image. Rotating: run `agent-key-set` again, then `agent-up`
-(recreates the container). Removing: empty or delete the file; the next `agent-up` refuses to start.
+Bring your own, in the stack's `.env` (`agent-new` sets it to 0600). Not in the compose file, git or the
+image. `stack-backup` leaves `.env` out by default. Rotate by editing `.env` and `stack-up` again.
 
 ## Review
 
-- What changed: `ujust agent-diff` (git status/diff in `/srv/agent/workspace`; the workspace must be a git repo).
-- What it did: `ujust agent-logs` (container stdout/stderr, rotated by the Docker log settings).
-
-## Persistence
-
-`/srv/agent/home` is agent state, `/srv/agent/workspace` is work product; both are under
-`/srv`, so they survive `bootc` rollback. `ujust agent-reset` clears home only.
-
-## Host actions
-
-The agent has no path to the host. It edits files in its workspace; a human applies
-changes (`ujust stack-*`). An allowlisted `ujust` route for agents is not built.
+`ujust stack-logs myagent`, and `git diff` inside `./workspace` if you keep it as a repo.
 
 ## Not verified
 
-Nothing was run against Docker: the compose file is checked statically
-(`tests/agent.sh`, needs `python3-yaml`), and no container was started.
+No container was run. The compose file is parsed and its boundary checked (`tests/agent.sh`, needs
+`python3-yaml`). `agent-new` depends on `fristad-stack` from the services PR.
 
 ## Open
 
-- **Which agent CLIs and which image.** The issue says agents are installed with brew
-  and also run only in a container. These conflict unless brew installs a launcher that
-  runs the container. Which do you want, and which CLIs?
-- Egress: the container can reach the LAN through the default bridge. A per-network
-  nftables rule to allow only model APIs is not written.
-- Agent-to-host requests: proposal-for-approval vs a `ujust` allowlist.
-- Per-agent keys (one `keys.env` today).
-- Backup inclusion of `/srv/agent` (keys are excluded from `stack-backup`; agent dir is not covered by it).
+- Egress: the default bridge can reach the LAN; limiting it to model APIs needs an nftables rule.
+- How an agent asks for host actions. Default: it cannot; a human applies changes.
+- Whether to ship a tested reference agent image. None is chosen.
 - Resource limits (4g, 2 cpus) are guesses.

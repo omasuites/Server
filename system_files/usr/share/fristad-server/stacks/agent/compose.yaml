@@ -1,0 +1,25 @@
+# DRAFT agent stack. You choose the image and the agent; this only sets a sandbox.
+# Create it with `ujust agent-new <name>`, then edit .env (AGENT_IMAGE, your API keys).
+# Keys live in .env (mode 0600), never in this file. The agent gets no Docker socket.
+services:
+  agent:
+    image: "${AGENT_IMAGE:?set AGENT_IMAGE in .env (digest-pinned, name@sha256:...)}"
+    user: "${AGENT_UID:-1000}:${AGENT_GID:-1000}"
+    env_file: .env
+    volumes:
+      - ./workspace:/workspace
+      - ./home:/home/agent
+    working_dir: /workspace
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    privileged: false
+    pids_limit: 512
+    mem_limit: 4g
+    cpus: 2
+    restart: "no"
+    stdin_open: true
+    tty: true

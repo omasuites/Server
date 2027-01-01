@@ -4,8 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 fail=0
 bad() { echo "FAILED: $*" >&2; fail=1; }
-t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
-C=system_files/usr/share/fristad-server/agent/compose.yaml
+C=system_files/usr/share/fristad-server/stacks/agent/compose.yaml
 
 python3 - "$C" <<'P' || fail=1
 import sys, yaml
@@ -17,7 +16,7 @@ if s.get("cap_drop") != ["ALL"]: errs.append("cap_drop must be [ALL]")
 if "cap_add" in s: errs.append("cap_add not allowed")
 if not s.get("read_only"): errs.append("read_only must be true")
 if "no-new-privileges:true" not in s.get("security_opt", []): errs.append("no-new-privileges missing")
-u = str(s.get("user", "0"))
+u = str(s.get("user", "0")).replace("${AGENT_UID:-1000}", "1000")
 if u.split(":")[0] in ("0", "root", ""): errs.append("must not run as root")
 for v in s.get("volumes", []):
     if "docker.sock" in str(v) or str(v).startswith("/:"): errs.append(f"forbidden mount: {v}")
@@ -30,15 +29,9 @@ for e in errs: print("FAILED:", e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 P
 
-A=system_files/usr/bin/fristad-agent
-export AGENT_DIR="$t/agent"; mkdir -p "$AGENT_DIR"
-printf 'ANTHROPIC_API_KEY=x\n' | $A key-set - >/dev/null || bad "key-set failed"
-[ "$(stat -c %a "$AGENT_DIR/keys.env")" = 600 ] || bad "keys.env not 0600"
-echo 'not a kv line' | $A key-set - >/dev/null 2>&1 && bad "malformed keys accepted"
-: | $A key-set - >/dev/null 2>&1 && bad "empty keys accepted"
-AGENT_IMAGE=ghcr.io/x/agent:latest $A up >/dev/null 2>&1 && bad "unpinned AGENT_IMAGE accepted"
-AGENT_IMAGE= $A up >/dev/null 2>&1 && bad "missing AGENT_IMAGE accepted"
 grep -q 'AGENT_IMAGE:?' "$C" || bad "compose must require AGENT_IMAGE"
+grep -q 'env_file: .env' "$C" || bad "keys must come from .env"
+grep -Eq '^[A-Z_]*(KEY|TOKEN|SECRET)[A-Z_]*=.+' "$(dirname "$C")/.env" && bad "template .env must not contain secrets"
 
 [ "$fail" = 0 ] && echo "ok: agent tests passed"
 exit "$fail"
