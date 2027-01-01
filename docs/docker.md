@@ -18,7 +18,20 @@ Therefore:
   calls an allowlisted `ujust` recipe.
 - The daemon does not listen on TCP (`hosts` is unset; `scripts/check-runtime.sh` enforces it).
 
-## Defaults in `/etc/docker/daemon.json`
+## Overrides
+
+Defaults live in `/usr/lib/fristad-server/docker/daemon.json` (part of the image). Drop
+`*.json` files into `/etc/docker/daemon.d/`; at each `docker.service` start they are deep-merged
+over the defaults in filename order (`usr/libexec/fristad-docker-config`) into
+`/run/fristad-docker/daemon.json`, which dockerd reads via `--config-file`. `/etc` survives
+image updates, so overrides persist. The merge fails, and docker does not start, on invalid JSON
+or a `tcp://` host. Because the unit already passes `-H fd://`, do not set `hosts` in an override
+(dockerd rejects the duplicate). `tests/docker-config.sh` covers the merge.
+
+**Not verified:** the `ExecStart` in the drop-in copies Arch's docker unit from memory
+(`-H fd://` and the containerd socket). Check it against the packaged unit in the built image.
+
+## Defaults
 
 | Key | Why |
 |---|---|
@@ -27,8 +40,8 @@ Therefore:
 | `no-new-privileges` | Containers cannot gain privileges through setuid binaries by default. |
 | `runtimes.nvidia` | Registers the NVIDIA runtime. Unused on the non-nvidia variant. |
 
-This file replaces the one from Common. Common also sets `bip` and `dns`
-(172.17.0.1); those are desktop-oriented and are left out here. Confirm that is wanted.
+`--config-file` also stops dockerd reading `/etc/docker/daemon.json`, so Common's file is ignored. Common also sets `bip` and `dns`
+(172.17.0.1); those are desktop-oriented and are left out here. Re-add them with an override if wanted.
 
 `live-restore` is deliberately off: Docker refuses to run in swarm mode with it, and the
 optional Dokploy install initializes a swarm.

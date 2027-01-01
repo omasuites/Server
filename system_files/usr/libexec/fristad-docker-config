@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Build the dockerd config: image defaults, then /etc/docker/daemon.d/*.json deep-merged in order.
+# Writes $OUT (default /run/fristad-docker/daemon.json). Fails on invalid JSON or a TCP listener.
+set -euo pipefail
+DEFAULTS="${DEFAULTS:-/usr/lib/fristad-server/docker/daemon.json}"
+OVERRIDES="${OVERRIDES:-/etc/docker/daemon.d}"
+OUT="${OUT:-/run/fristad-docker/daemon.json}"
+
+files=("$DEFAULTS")
+shopt -s nullglob
+for f in "$OVERRIDES"/*.json; do files+=("$f"); done
+for f in "${files[@]}"; do jq -e . "$f" >/dev/null || { echo "invalid JSON: $f" >&2; exit 1; }; done
+
+mkdir -p "$(dirname "$OUT")"
+tmp=$(mktemp "$OUT.XXXXXX")
+jq -s 'reduce .[] as $x ({}; . * $x)' "${files[@]}" >"$tmp"
+if jq -e '(.hosts // []) | map(test("^tcp://")) | any' "$tmp" >/dev/null; then
+  rm -f "$tmp"; echo "refusing: merged config listens on TCP (root over the network)" >&2; exit 1
+fi
+chmod 600 "$tmp"; mv "$tmp" "$OUT"
