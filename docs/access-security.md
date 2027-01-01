@@ -14,7 +14,20 @@ ujust ssh-keys                  # list fingerprints
 ujust ssh-key-remove SHA256:... # revoke the old one
 ```
 
-Keys get onto a fresh box through first-boot/installer seeding (see the image issue).
+## First-boot seed
+
+The Installer has no SSH-key or overlay-key step (its identity step is user, locale, timezone,
+keyboard), so Server defines its own seed. Put files in `/etc/fristad-server/seed/`:
+
+| File | Effect |
+|---|---|
+| `authorized_keys` | One public key per line, added to the first normal user's `~/.ssh/authorized_keys`. |
+| `tailscale.key` | Tailscale auth key; joins the tailnet. |
+
+`fristad-server-seed.service` runs at boot when the directory is non-empty. A file is deleted once
+consumed (so revoking a key is not undone by the next boot); a failing file stays for retry.
+`ujust seed-status` shows what is pending. Who writes these files (Installer change, operator, or a
+provisioning tool) is open.
 
 ## Firewall (`/etc/nftables.conf`)
 
@@ -22,10 +35,10 @@ Only the table `inet fristad_server` is replaced; the file never flushes the rul
 because that would delete Docker's tables.
 
 - `input`: drop by default. Allowed: loopback, established, ICMP, DHCP replies,
-  TCP 22, the overlay interfaces (`tailscale0`, `wt0`), and DNS from container bridges.
+  TCP 22, the overlay interfaces (`tailscale0`), and DNS from container bridges.
 - `forward` (priority -10, before Docker's rules): new connections DNAT'd to a container
   (i.e. published ports) are dropped unless they arrive on loopback, a container bridge
-  or an overlay. Without this, `ports: "8080:80"` is public despite the input policy.
+  or Tailscale. Without this, `ports: "8080:80"` is public despite the input policy.
 - To expose a published port to the LAN on purpose, add to `/etc/nftables.d/<name>.nft`:
 
   ```
@@ -39,16 +52,23 @@ namespace and `nft -c` passes, but no packet test was run with real Docker. The
 acceptance item "a published port is not reachable from outside" still needs a test
 on a booted box.
 
-## Overlays
+## Tailscale (only overlay)
 
-`ujust tailscale-up|netbird-up <keyfile|->` runs `fristad-overlay`. The key comes from
-a 0600 file or stdin, never an argument, so it stays out of shell history and `ps`.
-No exit node or subnet router is enabled. Neither overlay is required.
+Tailscale is in the image and `tailscaled` is enabled; it joins nothing until given a key.
+NetBird is not shipped. `ujust tailscale-up <keyfile|->` runs `fristad-overlay`; the key comes from a
+0600 file or stdin, never an argument, so it stays out of shell history and `ps`. No exit node or
+subnet router. The box is fully manageable over LAN SSH without it.
 
-**Not verified:** the `--auth-key=file:` (tailscale) and `--setup-key-file` (netbird)
-flags are written from memory of their docs and must be checked against the versions
-we ship. The packages are not in the image yet; the recipe fails with a clear message if
-missing.
+**Not verified:** `tailscale up --auth-key=file:...` is written from memory of its docs; check it
+against the shipped version.
+
+## Updates (uupd)
+
+`uupd.timer` is enabled and `/etc/uupd/config.json` disables the brew, distrobox and flatpak modules
+and the hardware checks (battery/CPU/network gates make no sense on a server). The system module
+stages the new image. uupd does not reboot; when to reboot is the operator's decision
+(`systemctl reboot`, or `bootc rollback` then reboot). Assumes uupd ships in the Images base with
+its timer; the smoke test checks for the binary.
 
 ## Audit
 
@@ -57,11 +77,11 @@ Privileged `ujust` actions go through `sudo`, so they are in the same journal.
 
 ## Open
 
-- Add `tailscale` and `netbird` packages to the image (or install via another source) and pin versions.
+- Disk encryption (LUKS, TPM2/recovery) is chosen by the user in the Installer; nothing to do here.
+  A LUKS box without TPM2 needs someone at the console after every reboot.
+- Who writes the seed files (Installer change vs operator vs provisioning).
 - fail2ban or equivalent: baked in, opt-in, or skipped (key-only SSH makes it less necessary).
-- Root login is `no`; allowed-users list and a non-default port are not set.
+- Allowed-users list and a non-default SSH port are not set.
 - Bridge-to-host access is limited to DNS. Containers that need host services must be allowed explicitly.
-- Common ships `ufw.service`; make sure only one firewall is enabled on Server.
-- Automatic updates: auto-stage vs manual, reboot policy, notification.
-- Disk encryption (LUKS + TPM2 / recovery key) and unattended reboot.
+- How the operator learns a staged update is waiting (`notify-staged` is off; there is no desktop).
 - Audit retention size and whether agent actions get their own log.

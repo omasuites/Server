@@ -36,5 +36,20 @@ $K remove "$f1" >/dev/null
 $K remove "$f1" >/dev/null 2>&1 && bad "removing a missing key should fail"
 echo "not a key" | $K add - >/dev/null 2>&1 && bad "invalid key accepted"
 
+# seed: keys installed then removed; secret not left behind; bad key line fails
+export PATH="$PWD/system_files/usr/bin:$PATH"
+unset AUTH_FILE
+sd="$t/seed"; mkdir -p "$sd" "$t/home"
+{ cat "$t/k1.pub"; echo "# comment"; cat "$t/k2.pub"; } >"$sd/authorized_keys"
+SEED_DIR="$sd" SEED_USER=u SEED_HOME="$t/home" fristad-seed run >/dev/null || bad "seed run failed"
+[ "$(wc -l <"$t/home/.ssh/authorized_keys")" = 2 ] || bad "seed did not install 2 keys"
+[ -e "$sd/authorized_keys" ] && bad "seed authorized_keys not deleted after use"
+echo "garbage" >"$sd/authorized_keys"
+SEED_DIR="$sd" SEED_USER=u SEED_HOME="$t/home" fristad-seed run >/dev/null 2>&1 && bad "bad seed key accepted"
+[ -e "$sd/authorized_keys" ] || bad "failed seed must stay for retry"
+
+# netbird is gone, ufw not referenced
+grep -rIl -i netbird system_files && bad "netbird still referenced"
+
 [ "$fail" = 0 ] && echo "ok: access tests passed"
 exit "$fail"

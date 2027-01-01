@@ -1,0 +1,12 @@
+[Unit]
+Description=Install first-boot seed (SSH keys, Tailscale auth key)
+ConditionDirectoryNotEmpty=/etc/fristad-server/seed
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/fristad-seed run
+
+[Install]
+WantedBy=multi-user.target

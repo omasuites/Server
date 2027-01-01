@@ -14,14 +14,11 @@ ssh-key-remove fingerprint:
 
 # Join Tailscale (auth key from a file or - for stdin; never an argument)
 tailscale-up keyfile:
-  @sudo fristad-overlay up tailscale {{keyfile}}
+  @sudo fristad-overlay up {{keyfile}}
 
 tailscale-down:
-  @sudo fristad-overlay down tailscale
+  @sudo fristad-overlay down
 
-# Join NetBird (setup key from a file or - for stdin; never an argument)
-netbird-up keyfile:
-  @sudo fristad-overlay up netbird {{keyfile}}
-
-netbird-down:
-  @sudo fristad-overlay down netbird
+# Check first-boot seed state (keys installed, tailscale joined)
+seed-status:
+  @fristad-seed status

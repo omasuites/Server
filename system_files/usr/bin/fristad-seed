@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Consume first-boot seed files from $SEED_DIR (default /etc/fristad-server/seed):
+#   authorized_keys   one SSH public key per line -> the primary user's authorized_keys
+#   tailscale.key     Tailscale auth key           -> fristad-overlay up
+# Each file is deleted once consumed, so a later key revocation is not undone by a reboot.
+# Placed there by the installer, cloud-init style tooling, or the operator. Idempotent.
+#   fristad-seed run | status
+set -uo pipefail
+SEED_DIR="${SEED_DIR:-/etc/fristad-server/seed}"
+die() { echo "FAIL: $*" >&2; exit 1; }
+ok() { echo "OK: $*"; }
+
+primary_user() { getent passwd | awk -F: '$3>=1000 && $3<60000 && $7!~/nologin|false/ {print $1; exit}'; }
+
+case "${1:-}" in
+  status)
+    [ -d "$SEED_DIR" ] || { ok "no seed dir"; exit 0; }
+    for f in authorized_keys tailscale.key; do [ -e "$SEED_DIR/$f" ] && echo "pending: $f"; done
+    ok "status shown"
+    ;;
+  run)
+    [ -d "$SEED_DIR" ] || { ok "nothing to seed"; exit 0; }
+    rc=0
+    if [ -s "$SEED_DIR/authorized_keys" ]; then
+      user="${SEED_USER:-$(primary_user)}"; [ -n "$user" ] || die "no non-system user to receive SSH keys"
+      home="${SEED_HOME:-$(getent passwd "$user" | cut -d: -f6)}"
+      n=0
+      while IFS= read -r key; do
+        case "$key" in ''|'#'*) continue ;; esac
+        printf '%s\n' "$key" | AUTH_FILE="$home/.ssh/authorized_keys" fristad-ssh-key add - >/dev/null || { echo "FAIL: bad key line in seed" >&2; rc=1; continue; }
+        n=$((n+1))
+      done <"$SEED_DIR/authorized_keys"
+      if [ "$(id -u)" = 0 ] && [ -z "${SEED_HOME:-}" ]; then chown -R "$user": "$home/.ssh"; fi
+      [ "$rc" = 0 ] && rm -f "$SEED_DIR/authorized_keys" && ok "installed $n SSH key(s) for $user"
+    fi
+    if [ -s "$SEED_DIR/tailscale.key" ]; then
+      if fristad-overlay up "$SEED_DIR/tailscale.key"; then rm -f "$SEED_DIR/tailscale.key"; else rc=1; fi
+    fi
+    exit "$rc"
+    ;;
+  *) echo "usage: fristad-seed run | status" >&2; exit 2 ;;
+esac
