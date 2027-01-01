@@ -27,8 +27,13 @@ COPY --from=common /system_files/shared/ /
 # compose (services) or brew (agent CLIs) is baked in.
 RUN pacman -Sy --noconfirm --needed \
         docker docker-compose docker-buildx \
-        openssh nftables just \
+        openssh nftables just jq tailscale \
     && pacman -Scc --noconfirm
+
+# One firewall only: nftables (system_files/etc/nftables.conf). Common ships a ufw
+# unit and the base may ship the package; remove both rather than disable.
+RUN rm -f /etc/systemd/system/ufw.service \
+    && if pacman -Q ufw >/dev/null 2>&1; then pacman -Rns --noconfirm ufw; fi
 
 # NVIDIA variant: GPU for container workloads only (no inference stack).
 # Driver/toolkit versions are not pinned yet; see docs/image.md "Open".

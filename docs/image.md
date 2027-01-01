@@ -17,12 +17,17 @@ podman build --build-arg BASE_IMAGE --build-arg COMMON_IMAGE \
   -t fristad-server .
 ```
 
+Both inputs are taken from their `:stable` channel (a promotion of an older, proven digest),
+not `:testing`. Server `:stable` is a retag of Server `:testing`, so its inputs must already be stable.
+
 Common is consumed as documented there: only `/system_files/shared/` is copied.
 Verify its signature (`cosign verify`, see Common `docs/consuming.md`) before bumping the pin.
 
 ## What is baked in
 
-docker, docker-compose, docker-buildx, openssh, nftables, just. Anything
+docker, docker-compose, docker-buildx, openssh, nftables, just, jq, tailscale.
+No ufw (removed if the base has it; Common's `ufw.service` is deleted). No netbird.
+uupd is assumed to come from the Images base; the smoke test checks for it. Anything
 deliverable by compose or brew stays out. The nvidia variant adds
 `nvidia-open-dkms` and `nvidia-container-toolkit`.
 
