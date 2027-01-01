@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Manage authorized SSH keys for one user. Non-interactive; prints OK:/FAIL:.
+#   fristad-ssh-key list
+#   fristad-ssh-key add <pubkey-file|->     ("-" reads one key from stdin)
+#   fristad-ssh-key remove <fingerprint>    (SHA256:... as shown by `list`)
+# Target file: $AUTH_FILE, default ~/.ssh/authorized_keys.
+set -uo pipefail
+AUTH_FILE="${AUTH_FILE:-$HOME/.ssh/authorized_keys}"
+die() { echo "FAIL: $*" >&2; exit 1; }
+ok() { echo "OK: $*"; }
+
+fp() { ssh-keygen -lf /dev/stdin <<<"$1" 2>/dev/null | awk '{print $2}'; }
+
+case "${1:-}" in
+  list)
+    [ -f "$AUTH_FILE" ] || { ok "no keys ($AUTH_FILE missing)"; exit 0; }
+    ssh-keygen -lf "$AUTH_FILE" || die "cannot parse $AUTH_FILE"
+    ;;
+  add)
+    src="${2:-}"; [ -n "$src" ] || die "add needs a public key file or -"
+    if [ "$src" = "-" ]; then key=$(head -n1); else [ -f "$src" ] || die "no such file: $src"; key=$(head -n1 "$src"); fi
+    new=$(fp "$key"); [ -n "$new" ] || die "not a valid public key"
+    mkdir -p "$(dirname "$AUTH_FILE")" && chmod 700 "$(dirname "$AUTH_FILE")"
+    touch "$AUTH_FILE" && chmod 600 "$AUTH_FILE"
+    if [ -s "$AUTH_FILE" ] && ssh-keygen -lf "$AUTH_FILE" | awk '{print $2}' | grep -qx "$new"; then ok "key already present: $new"; exit 0; fi
+    printf '%s\n' "$key" >>"$AUTH_FILE" || die "write failed"
+    ok "added $new"
+    ;;
+  remove)
+    want="${2:-}"; [[ "$want" == SHA256:* ]] || die "remove needs a fingerprint like SHA256:..."
+    [ -f "$AUTH_FILE" ] || die "no such file: $AUTH_FILE"
+    tmp=$(mktemp "$AUTH_FILE.XXXXXX") || die "mktemp failed"
+    found=0
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      if [ "$(fp "$line")" = "$want" ]; then found=1; else printf '%s\n' "$line" >>"$tmp"; fi
+    done <"$AUTH_FILE"
+    if [ "$found" = 0 ]; then rm -f "$tmp"; die "fingerprint not found: $want"; fi
+    chmod 600 "$tmp" && mv "$tmp" "$AUTH_FILE" || die "replace failed"
+    ok "removed $want"
+    ;;
+  *) echo "usage: fristad-ssh-key list | add <file|-> | remove <SHA256:...>" >&2; exit 2 ;;
+esac

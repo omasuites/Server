@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Join or leave Tailscale, the only overlay on Server.
+#   fristad-overlay up <key-file|->    ("-" reads the auth key from stdin)
+#   fristad-overlay down
+# The key is never a command-line argument, so it stays out of history and `ps`.
+# Exit-node and subnet-router features are not enabled.
+set -uo pipefail
+die() { echo "FAIL: $*" >&2; exit 1; }
+ok() { echo "OK: $*"; }
+command -v tailscale >/dev/null || die "tailscale is not installed on this image"
+
+case "${1:-}" in
+  up)
+    src="${2:-}"; [ -n "$src" ] || die "up needs a key file or - (stdin)"
+    keyfile=$(mktemp) || die "mktemp failed"; trap 'rm -f "$keyfile"' EXIT
+    chmod 600 "$keyfile"
+    if [ "$src" = "-" ]; then cat >"$keyfile"; else [ -f "$src" ] || die "no such file: $src"; cat "$src" >"$keyfile"; fi
+    [ -s "$keyfile" ] || die "key is empty"
+    systemctl enable --now tailscaled.service >/dev/null 2>&1 || die "tailscaled failed to start"
+    tailscale up --auth-key="file:$keyfile" --accept-routes=false --advertise-exit-node=false >/dev/null || die "tailscale up failed"
+    ok "tailscale is up"
+    ;;
+  down) tailscale down || die "tailscale down failed"; ok "tailscale is down" ;;
+  *) die "usage: fristad-overlay up <key-file|-> | down" ;;
+esac
