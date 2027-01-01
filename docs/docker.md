@@ -23,13 +23,15 @@ Therefore:
 | Key | Why |
 |---|---|
 | `log-driver: json-file`, `max-size: 10m`, `max-file: 5` | A chatty container cannot fill the disk (50 MB per container). |
-| `live-restore` | Containers keep running while dockerd restarts or updates. |
 | `userland-proxy: false` | Use iptables/nftables NAT directly, no per-port proxy process. |
 | `no-new-privileges` | Containers cannot gain privileges through setuid binaries by default. |
 | `runtimes.nvidia` | Registers the NVIDIA runtime. Unused on the non-nvidia variant. |
 
 This file replaces the one from Common. Common also sets `bip` and `dns`
 (172.17.0.1); those are desktop-oriented and are left out here. Confirm that is wanted.
+
+`live-restore` is deliberately off: Docker refuses to run in swarm mode with it, and the
+optional Dokploy install initializes a swarm.
 
 ## State
 
