@@ -1,0 +1,20 @@
+[Unit]
+Description=Compose stack %i
+Documentation=file:///usr/share/doc/fristad-server/services.md
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+ConditionPathExists=/srv/stacks/%i/compose.yaml
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/srv/stacks/%i
+# --wait makes `up` fail (and this unit fail) if a service is unhealthy or exits,
+# so `systemctl status` reports a broken stack instead of hiding it.
+ExecStart=/usr/bin/docker compose --project-name %i up -d --wait --remove-orphans
+ExecStop=/usr/bin/docker compose --project-name %i stop
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target
