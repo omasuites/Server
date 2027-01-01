@@ -1,0 +1,38 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":semanticCommits",
+    ":semanticCommitTypeAll(chore)"
+  ],
+  "labels": ["dependencies"],
+  "dependencyDashboard": true,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Digest pins of the Images base and Common layer in inputs.env, followed on the :stable channel",
+      "managerFilePatterns": ["/^inputs\\.env$/"],
+      "matchStrings": [
+        "(?<prefix>(?:BASE|COMMON)_IMAGE=)(?<depName>[^@\\s#]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "currentValueTemplate": "stable",
+      "autoReplaceStringTemplate": "{{{prefix}}}{{{depName}}}@{{{newDigest}}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Input digest bumps are reviewed one at a time; never automerged",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["inputs.env"],
+      "labels": ["dependencies", "inputs"],
+      "automerge": false,
+      "groupName": null
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    }
+  ]
+}
