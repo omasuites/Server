@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Join or leave a private overlay network. Neither overlay is required.
+#   fristad-overlay up tailscale|netbird <key-file|->   ("-" reads the key from stdin)
+#   fristad-overlay down tailscale|netbird
+# The key is never a command-line argument, so it stays out of history and `ps`.
+# Exit-node and subnet-router features are not enabled.
+set -uo pipefail
+die() { echo "FAIL: $*" >&2; exit 1; }
+ok() { echo "OK: $*"; }
+
+action="${1:-}"; net="${2:-}"
+case "$net" in tailscale | netbird) ;; *) die "usage: fristad-overlay up|down tailscale|netbird [key-file|-]" ;; esac
+command -v "$net" >/dev/null || die "$net is not installed on this image"
+
+case "$action" in
+  up)
+    src="${3:-}"; [ -n "$src" ] || die "up needs a key file or - (stdin)"
+    keyfile=$(mktemp) || die "mktemp failed"; trap 'rm -f "$keyfile"' EXIT
+    chmod 600 "$keyfile"
+    if [ "$src" = "-" ]; then cat >"$keyfile"; else [ -f "$src" ] || die "no such file: $src"; cat "$src" >"$keyfile"; fi
+    [ -s "$keyfile" ] || die "key is empty"
+    if [ "$net" = tailscale ]; then
+      systemctl enable --now tailscaled.service >/dev/null 2>&1 || die "tailscaled failed to start"
+      tailscale up --auth-key="file:$keyfile" --accept-routes=false --advertise-exit-node=false >/dev/null || die "tailscale up failed"
+    else
+      systemctl enable --now netbird.service >/dev/null 2>&1 || die "netbird failed to start"
+      netbird up --setup-key-file "$keyfile" >/dev/null || die "netbird up failed"
+    fi
+    ok "$net is up"
+    ;;
+  down)
+    if [ "$net" = tailscale ]; then tailscale down || die "tailscale down failed"; systemctl disable --now tailscaled.service >/dev/null 2>&1
+    else netbird down || die "netbird down failed"; systemctl disable --now netbird.service >/dev/null 2>&1; fi
+    ok "$net is down"
+    ;;
+  *) die "usage: fristad-overlay up|down tailscale|netbird [key-file|-]" ;;
+esac
