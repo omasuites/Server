@@ -1,0 +1,67 @@
+name: Promote to stable
+
+# Retags an already published, signed digest as :stable. No build step: the digest that
+# was tested as :testing is the digest that becomes :stable.
+# Gate today is manual. The operator must have booted the digest first (see docs/ci.md).
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Image to promote"
+        required: true
+        type: choice
+        options: [fristad-server, fristad-server-nvidia]
+      digest:
+        description: "sha256 digest of a signed :testing image (default: current :testing)"
+        required: false
+      booted:
+        description: "I booted this digest on a test host and it worked"
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    env:
+      IMAGE: ghcr.io/omasuites/${{ inputs.image }}
+    steps:
+      - name: Require boot confirmation
+        run: '[ "${{ inputs.booted }}" = "true" ] || { echo "refusing: boot not confirmed" >&2; exit 1; }'
+      - uses: docker/setup-buildx-action@v3
+      - uses: sigstore/cosign-installer@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve digest
+        id: d
+        run: |
+          d="${{ inputs.digest }}"
+          if [ -z "$d" ]; then d=$(docker buildx imagetools inspect "${IMAGE}:testing" --format '{{json .Manifest.Digest}}' | tr -d '"'); fi
+          case "$d" in sha256:*) ;; *) echo "bad digest: $d" >&2; exit 1 ;; esac
+          echo "digest=$d" >> "$GITHUB_OUTPUT"
+      - name: Verify signature came from this repo's publish workflow
+        run: |
+          cosign verify "${IMAGE}@${{ steps.d.outputs.digest }}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/publish.yml@refs/heads/main"
+      - name: Keep previous stable for rollback
+        run: |
+          if docker buildx imagetools inspect "${IMAGE}:stable" >/dev/null 2>&1; then
+            prev=$(docker buildx imagetools inspect "${IMAGE}:stable" --format '{{json .Manifest.Digest}}' | tr -d '"')
+            echo "previous stable: ${prev}" | tee -a "$GITHUB_STEP_SUMMARY"
+            docker buildx imagetools create -t "${IMAGE}:stable-prev" "${IMAGE}@${prev}"
+          else
+            echo "no previous stable (first promotion)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Retag (same digest, no rebuild)
+        run: docker buildx imagetools create -t "${IMAGE}:stable" "${IMAGE}@${{ steps.d.outputs.digest }}"
+      - name: Assert stable == tested digest
+        run: |
+          s=$(docker buildx imagetools inspect "${IMAGE}:stable" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          [ "$s" = "${{ steps.d.outputs.digest }}" ] || { echo "stable digest $s != ${{ steps.d.outputs.digest }}" >&2; exit 1; }
